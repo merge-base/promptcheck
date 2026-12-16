@@ -45,8 +45,9 @@ promptcheck compare base.json head.json      # exit 1 on significant regression
 ## How the stats work
 
 - Per-run interval: Wilson score (well-behaved at 0% / 100%, unlike the normal approximation).
-- Regression test: one-sided pooled two-proportion z-test, H1 = head < base. Improvements never fail.
-- Known limit: samples are treated as independent. Samples of one case are correlated, so the test is optimistic; a clustered bootstrap is the planned upgrade.
+- **Default regression test: paired, case-clustered bootstrap** (`compare --method bootstrap`). Cases are matched by name and resampled with replacement, then each case's samples are redrawn, so the unit of independence is the *case*, not the sample. Reports the change with a 95% CI; improvements never fail. Seeded (`--seed`) so CI results are reproducible.
+- Optional `--method ztest`: pooled one-sided two-proportion z-test. Faster, but it treats every sample as independent and over-flags. Example: 1 of 10 cases flips from 20/20 to 0/20. The z-test calls that significant (p~0.02); the clustered bootstrap does not (p>0.3), because it is one case.
+- Cost: pure-Python resampling, O(iters x cases x samples). Fine for hundreds of cases; lower `--iters` or add numpy beyond that.
 
 ## Providers
 
@@ -54,7 +55,7 @@ promptcheck compare base.json head.json      # exit 1 on significant regression
 
 ## Roadmap
 
-- [ ] Clustered bootstrap comparison
+- [x] Clustered bootstrap comparison
 - [ ] OpenAI / Ollama providers
 - [ ] JSON-schema assertion, cost + latency tracking
 - [ ] Reusable GitHub Action

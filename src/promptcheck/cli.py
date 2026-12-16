@@ -5,7 +5,7 @@ from typing import Optional
 import typer
 
 from . import providers, runner
-from .stats import regression_pvalue, wilson
+from .stats import paired_bootstrap, regression_pvalue, wilson
 
 app = typer.Typer(no_args_is_help=True, help="pytest for prompts.")
 
@@ -45,17 +45,29 @@ def compare(
     base: Path,
     head: Path,
     alpha: float = typer.Option(0.05, help="Significance level for flagging a regression"),
+    method: str = typer.Option("bootstrap", help="bootstrap (case-clustered, paired) or ztest (pooled, optimistic)"),
+    iters: int = typer.Option(2000, help="Bootstrap iterations"),
+    seed: int = typer.Option(0, help="Bootstrap RNG seed (deterministic CI runs)"),
 ):
     """Compare two result files. Exit 1 only if head is significantly worse than base."""
+    if method not in ("bootstrap", "ztest"):
+        raise typer.BadParameter("method must be bootstrap or ztest")
     b, h = json.loads(base.read_text()), json.loads(head.read_text())
     typer.echo(_line(f"base ({b['model']})", b["passed"], b["total"]))
     typer.echo(_line(f"head ({h['model']})", h["passed"], h["total"]))
     hc = {c["name"]: c for c in h["cases"]}
-    for c in b["cases"]:
-        if c["name"] in hc:
-            d = hc[c["name"]]["passed"] / hc[c["name"]]["n"] - c["passed"] / c["n"]
-            typer.echo(f"  {c['name']:<26} {d:+.1%}")
-    p = regression_pvalue(b["passed"], b["total"], h["passed"], h["total"])
+    pairs = [(c, hc[c["name"]]) for c in b["cases"] if c["name"] in hc]
+    for c, d in pairs:
+        typer.echo(f"  {c['name']:<26} {d['passed'] / d['n'] - c['passed'] / c['n']:+.1%}")
+    if len(pairs) < len(b["cases"]) or len(pairs) < len(h["cases"]):
+        typer.echo(f"note: only {len(pairs)} cases appear in both files; unmatched cases are ignored")
+    if method == "bootstrap" and pairs:
+        delta, lo, hi, p = paired_bootstrap(
+            [(c["passed"], c["n"]) for c, _ in pairs], [(d["passed"], d["n"]) for _, d in pairs], iters, seed
+        )
+        typer.echo(f"change = {delta:+.1%}  95% bootstrap CI [{lo:+.1%}, {hi:+.1%}]  (clustered by case, {len(pairs)} cases)")
+    else:
+        p = regression_pvalue(b["passed"], b["total"], h["passed"], h["total"])
     typer.echo(f"p(head worse than base) = {p:.4f}")
     if p < alpha:
         typer.echo("REGRESSION: statistically significant drop in pass rate")
