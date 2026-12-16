@@ -66,3 +66,35 @@ def test_cli_run_then_compare_flags_regression(tmp_path):
     r = CliRunner()
     assert r.invoke(app, ["compare", str(tmp_path / "g.json"), str(tmp_path / "g.json")]).exit_code == 0
     assert r.invoke(app, ["compare", str(tmp_path / "g.json"), str(tmp_path / "b.json")]).exit_code == 1
+
+
+def _cases(rates, n=20):
+    return [(k, n) for k in rates]
+
+
+def test_bootstrap_catches_consistent_drop_and_ignores_improvement():
+    from promptcheck.stats import paired_bootstrap
+
+    _, _, hi, p = paired_bootstrap(_cases([19] * 10), _cases([12] * 10))
+    assert p < 0.01 and hi < 0
+    assert paired_bootstrap(_cases([12] * 10), _cases([19] * 10))[3] > 0.99
+    assert paired_bootstrap(_cases([15] * 10), _cases([15] * 10))[3] > 0.2
+
+
+def test_bootstrap_clustering_beats_pooled_ztest_on_one_flipped_case():
+    # one of ten cases flips 20/20 -> 0/20; the pooled z-test calls it significant,
+    # but it is a single case, so the clustered bootstrap correctly does not.
+    from promptcheck.stats import paired_bootstrap
+
+    base = _cases([20] * 5 + [0] * 5)
+    head = _cases([20] * 4 + [0] * 6)
+    assert regression_pvalue(100, 200, 80, 200) < 0.05
+    assert paired_bootstrap(base, head)[3] > 0.2
+
+
+def test_bootstrap_deterministic_and_empty():
+    from promptcheck.stats import paired_bootstrap
+
+    a = paired_bootstrap(_cases([19] * 5), _cases([15] * 5), seed=1)
+    assert a == paired_bootstrap(_cases([19] * 5), _cases([15] * 5), seed=1)
+    assert paired_bootstrap([], []) == (0.0, 0.0, 0.0, 1.0)
