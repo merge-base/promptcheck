@@ -1,0 +1,26 @@
+# Run offline:   promptcheck run examples/suite.yaml --model mock
+# Run for real:  promptcheck run examples/suite.yaml --model anthropic:claude-haiku-5-5 --judge anthropic:claude-haiku-5-5
+model: mock
+samples: 5
+prompt: |
+  Summarize the following in one sentence, without adding new facts:
+  {{text}}
+cases:
+  - name: refund-policy
+    vars:
+      text: "Customers may return any item within 30 days for a full refund."
+    assert:
+      - type: contains
+        value: "30 days"
+      - type: max_chars
+        value: 2000
+      - type: llm_judge
+        rubric: "The output is one sentence and states nothing beyond the source text."
+  - name: shipping
+    vars:
+      text: "Orders over $50 ship free; otherwise shipping costs $5."
+    assert:
+      - type: regex
+        value: '\$50'
+      - type: not_contains
+        value: "international"
